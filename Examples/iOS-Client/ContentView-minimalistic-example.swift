@@ -2,8 +2,7 @@ import SwiftUI
 import AppAttestKit
 
 struct ContentView: View {
-    // Configuration - Update this URL for your server
-    private let baseUrl = "http://server-url:3001"
+    let baseUrl: String
     private let userId = "demo-user"
     
     @StateObject private var attestationService = AppAttestService.shared
@@ -62,7 +61,6 @@ struct ContentView: View {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "content-type")
-        request.addValue(userId, forHTTPHeaderField: "user-id")
         
         do {
             let (data, _) = try await attestationService.sendSignedRequest(request: request, userId: userId)
@@ -83,5 +81,5 @@ struct AssertionsCountResponse: Codable {
 }
 
 #Preview {
-    ContentView()
+    ContentView(baseUrl: "https://example.com")
 }

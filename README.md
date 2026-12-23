@@ -4,7 +4,7 @@
 
 # AppAttestKit: Swift Package for iOS Device Attestation
 
-A lightweight Swift Package for iOS App Attest integration that provides secure device attestation and assertion generation. Protects your APIs from unauthorized access by ensuring requests come from genuine iOS devices.
+AppAttestKit helps your iOS app register an Apple App Attest key and send signed requests. Your backend verifies the proof with the companion Node.js package. Keep user authentication and authorization in place.
 
 **Works seamlessly with [app-attest-server](https://github.com/figamore/app-attest-server), the companion Node.js server package.**
 
@@ -31,7 +31,7 @@ A lightweight Swift Package for iOS App Attest integration that provides secure 
 ## Requirements
 
 - iOS 14.0+ (App Attest framework)
-- Xcode 13.0+
+- Xcode 14+ for the package, Xcode 15+ and iOS 16+ for the demo
 - Swift 5.7+
 - Real iOS devices (App Attest doesn't work in simulators)
 
@@ -48,17 +48,21 @@ A lightweight Swift Package for iOS App Attest integration that provides secure 
 
 ### Xcode Package Manager
 
+If you cloned this repository, choose **File → Add Package Dependencies → Add Local**. Select the directory containing Package.swift and link AppAttestKit to your app target. Enable App Attest under Signing & Capabilities.
+
+To use a remote package instead, follow these steps.
+
 1. In Xcode, go to **File → Add Package Dependencies**
 2. Enter the repository URL: `https://github.com/figamore/AppAttestKit`
-3. Choose the latest version and add to your target
+3. Choose a release that includes the test sources, or select the main branch to use the latest committed changes. Add AppAttestKit to your target.
 
 ### Swift Package Manager
 
-Add to your `Package.swift`:
+For a sibling checkout, add the local dependency to your `Package.swift` and the AppAttestKit product to your target:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/figamore/AppAttestKit", from: "1.0.0")
+    .package(path: "../AppAttestKit")
 ]
 ```
 
@@ -134,7 +138,10 @@ struct ContentView: View {
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         
         do {
-            let (_, _) = try await attestationService.sendSignedRequest(request: request, userId: "user123")
+            let (_, response) = try await attestationService.sendSignedRequest(request: request, userId: "user123")
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                throw URLError(.badServerResponse)
+            }
             status = "Request successful!"
         } catch {
             status = "Request failed: \(error.localizedDescription)"
@@ -148,6 +155,7 @@ struct ContentView: View {
 ```swift
 import AppAttestKit
 
+@MainActor
 class APIClient {
     private let attestationService = AppAttestService.shared
         
@@ -164,11 +172,14 @@ class APIClient {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         
-        let (data, _) = try await attestationService.sendSignedRequest(
+        let (data, response) = try await attestationService.sendSignedRequest(
             request: request, 
             userId: userId
         )
         
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw URLError(.badServerResponse)
+        }
         return data
     }
 }
@@ -180,7 +191,7 @@ class APIClient {
 
 #### Initialization
 ```swift
-let service = AppAttestService(baseUrl: "https://your-server.com")
+let service = try AppAttestService(serverURL: "https://your-server.com")
 ```
 
 #### Public Methods
@@ -216,10 +227,28 @@ Clears stored attestation keys. Useful for testing or handling edge cases.
   <img src="assets/demo-app-screenshot.png" alt="Demo App Screenshot" width="300">
 </p>
 
-Complete working examples are available in the `Examples/` directory:
-- **iOS-Client**: Simple SwiftUI app showing basic integration
-- Perfect for understanding how to integrate AttestKit in your app
-- Features automatic attestation, signed requests, and error handling
+### Run the iPhone demo
+
+Use a supported iPhone and a Mac on a private Wi-Fi network. You need a registered app identifier, its bundle ID, and your Apple Developer Team ID.
+
+1. Start the [companion Node server](https://github.com/figamore/app-attest-server) on the Mac. In Terminal, replace the two sample IDs with yours.
+
+```sh
+git clone https://github.com/figamore/app-attest-server
+cd app-attest-server/examples/server
+npm install
+export APPLE_TEAM_ID=ABCDE12345
+export BUNDLE_IDENTIFIER=com.example.attestdemo
+export NODE_ENV=development
+npm start
+```
+
+2. Keep the server running. Open [AppAttestDemo.xcodeproj](Examples/iOS-Client/AppAttestDemo.xcodeproj) in Xcode. It links this local package and includes the development App Attest entitlement.
+3. Select the AppAttestDemo target, then **Signing & Capabilities**. Choose your team and match the bundle identifier to the server.
+4. In Safari on the phone, visit the Mac’s Wi-Fi address on port 3001. Confirm that the server reports your bundle ID. Set `serverURL` in [App.swift](Examples/iOS-Client/App.swift) to that address without the trailing slash. On the phone, localhost points to the phone itself.
+5. Run on your iPhone. Tap **Test Protected Route** and allow local network access. After the first success, tap again and check that **Assertion Count** increases. **Fetch User Data** exercises another signed request with a mock profile.
+
+The project includes local networking settings for development with dummy data. Use HTTPS for your deployed backend. The minimalistic example is an alternative view, excluded from the project.
 
 ## Server Integration
 
@@ -229,11 +258,14 @@ Complete working examples are available in the `Examples/` directory:
 
 ### Required Server Endpoints
 
-Your server needs these three endpoints:
+The library calls two fixed registration paths on the configured server.
 
-1. **GET `/api/nonce`** - Returns challenge nonce for attestation
-2. **POST `/api/registerattestation`** - Validates and stores device attestation
-3. **POST `/api/protectedroute`** - Your protected endpoints with assertion validation
+- **GET `/api/nonce`** returns a registration challenge.
+- **POST `/api/registerattestation`** verifies Apple’s evidence and stores the public key.
+
+Pass your own authenticated request to `sendSignedRequest`. The demo uses **POST `/api/protectedroute`** and **POST `/api/user-data`** as examples. Validate the assertion on each protected route. The demo also exposes **GET `/`** for checking the server configuration.
+
+The kit adds the user-id header. Pass the identifier once through the userId argument. Never rely on that value for authentication. The signature covers selected headers and does not automatically bind the HTTP method, path or body. Keep authorization checks on your server.
 
 See the [app-attest-server documentation](https://github.com/figamore/app-attest-server) for complete server setup instructions.
 
@@ -246,6 +278,8 @@ See the [app-attest-server documentation](https://github.com/figamore/app-attest
 - **Security**: Store server URLs and user identifiers securely
 
 ## Testing
+
+Run `swift test` on a Mac to check the response models. For end-to-end testing, follow these steps.
 
 1. Use real iOS devices for testing (simulators don't support App Attest)
 2. Set up the companion [app-attest-server](https://github.com/figamore/app-attest-server) server

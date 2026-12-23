@@ -11,8 +11,7 @@ struct ContentView: View {
     @State private var statusMessage = "Ready to test"
     @State private var userData: UserData?
     
-    // Configuration - Update this URL for your server
-    private let baseUrl = "http://server-url:3001"
+    let baseUrl: String
     private let userId = "demo-user-\(UUID().uuidString.prefix(8))"
     
     var body: some View {
@@ -194,7 +193,6 @@ struct ContentView: View {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "content-type")
-        request.addValue(userId, forHTTPHeaderField: "user-id")
         request.addValue("ios-demo", forHTTPHeaderField: "client-type")
         
         do {
@@ -249,7 +247,6 @@ struct ContentView: View {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "content-type")
-        request.addValue(userId, forHTTPHeaderField: "user-id")
         request.addValue("ios-demo", forHTTPHeaderField: "client-type")
         
         do {
@@ -319,5 +316,5 @@ struct UserData: Codable {
 }
 
 #Preview {
-    ContentView()
+    ContentView(baseUrl: "https://example.com")
 }
